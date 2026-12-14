@@ -334,7 +334,8 @@ Open decisions:
       syntax). The Lint button sends the buffer to stack's API and runs the full lint in a one-shot runner
       container. Save and apply always lint first, because the rules gate every apply (S2).
     - This removes the typing-pause timing and any warm runner container to clean up. Rule findings appear when
-      the user clicks or saves, not live. The lint time on real files is to be checked in the prototype.
+      the user clicks or saves, not live. The prototype measured about 0.4 s for 30 services in a runner
+      container, so a button click feels instant.
     - Findings point to a key path, which stack maps back to a line in the buffer (S6).
 - S10. Decided (2026-12-14): **stack only sees containers that belong to stacks in the defined stacks directories.**
   - Anything else on a host is not shown at all, not even read-only. For example, containers that other software
@@ -415,6 +416,36 @@ Also approved as written (2026-12-14), to be changed later if needed:
 - **Pending banner:** above the list, pending items that wait for approval, with their update diffs.
 - **Host-level pages:** Networks (graph and per-network IPAM), Volumes and Images with the scoped prune, Schedules,
   and New stack.
+
+## Prototype results
+
+Run 2026-12-14 on a workstation with Docker 29.10.2 and Compose v5.8.1, using throwaway compose projects. The
+prototype code lives outside this repo.
+
+- **Resolved config (S6): pass.** `docker compose config --format json` gives volumes in long form with a `type`
+  and an absolute source, and published ports in long form. The `version` field is absent and `name` is always
+  filled in, so the `version` and project-name rules need the file text.
+- **Drift check (S2): pass.** `docker compose config --hash` matches the `config-hash` label on a running container.
+  A variable exported in the shell overrides `.env` and changes the hash. An unset variable only prints a warning on
+  stderr and exits 0, so stack must read stderr, not rely on the exit code.
+- **Runner container (S2): pass.** With the stack directory mounted at its host path, the runner's hashes match the
+  host's. `up -d --no-deps` recreated only the changed service and left the other container's id unchanged.
+- **Self-update helper (S3): pass, with two fixes.**
+  - A good update: the helper, started from inside the old stack, outlived it, finished and removed itself.
+  - A bad version that never becomes healthy: the helper restored the compose file and brought the old version
+    back.
+  - A helper killed midway: the compose file stayed edited and the old container kept running. The drift check
+    showed the mismatch and the backup was intact. This led to the two additions in S3.
+  - The helper runs as root and left root-owned files. Copying owner and mode fixed it.
+- **Ingress last (S2): pass.** A batch updated two services and then the ingress service, started from inside that
+  ingress container. It finished in order.
+- **Lint time: pass.** About 0.08 s for `config` on the host and 0.4 s in a runner container for 30 services. Five
+  CEL rules took 0.4 ms for 150 evaluations, and flagged a named volume, published ports and a missing `user`
+  correctly.
+- **compose-lint 1.11.1 (MIT):** found security issues in a tiny file, reports line numbers, and has JSON and SARIF
+  output. Added to the lint baseline (S6).
+- **Not tested yet:** long Kopia streams through the core agent over unix sockets (A8), which belongs with the agent
+  prototype.
 
 ## Open decisions: architecture
 
@@ -579,8 +610,7 @@ Also approved as written (2026-12-14), to be changed later if needed:
     pattern of S3, so the job runs outside the process behind it. It is updated last in any batch, alone, and the
     job waits for it to be healthy. Job state is kept on the server, not in the browser, so the UI shows
     "reconnecting" and picks the job back up.
-  - **Not tested yet.** The prototype covers the runner container, the hash comparison, the shell-variable case
-    and an ingress restart in the middle of a batch.
+  - **Tested in the prototype (2026-12-14):** see "Prototype results".
 - S3. Decided (2026-12-14): **stack updates itself through a helper container.** Everything else (management, the
   core agent, every other plugin) updates in the normal flow (A1b).
   - A container can't recreate itself: compose would stop the process doing the work partway through.
@@ -598,8 +628,10 @@ Also approved as written (2026-12-14), to be changed later if needed:
     The new stack reports an unfinished update at startup, and management warns if stack hasn't come back after a
     timeout.
   - Stack refuses to start an update while one of its own operations is running.
-  - First step: prototype the sequence on a throwaway compose project, including killing the helper midway,
-    before building it into stack. This design is not tested yet.
+  - **Tested in the prototype (2026-12-14):** see "Prototype results". Two additions came out of it. The helper runs
+    as root, so it copies the owner and mode of the compose file onto every file it writes (the compose file, its
+    backup and the state file). And stack reads the state file when the UI opens and on a timer, not only at
+    startup, because a helper killed midway leaves the old container running.
 - S4. Decided (2026-12-14): **updates via pull + `up -d` are shown in a diff and need your confirmation.**
   - Unattended updates are off by default, with a per-stack opt-in that can be turned on later.
   - This is the same rule as plugin updates (A1b, A1c).
@@ -617,10 +649,10 @@ Also approved as written (2026-12-14), to be changed later if needed:
 - S6. Decided (2026-12-14): **rules.** Format, source and exemptions are decided below.
   - **Format, decided:** rules are data the user edits in the UI or as a file, with no rebuild.
     - Each rule has a name, a severity (warning or error), a message, which services it applies to, and a
-      [CEL](https://github.com/google/cel-go) expression evaluated over the resolved compose file.
+      [CEL](https://github.com/google/cel-go) (module `cel.dev/cel-go`) expression evaluated over the resolved compose file.
     - Stack gets that file from `docker compose config --format json` in the one-shot runner container (S2), so
-      files are merged, variables filled in, and short volume syntax is in long form with a type. Whether the
-      output normalizes this way on the user's files is to be confirmed in the prototype.
+      files are merged, variables filled in, and short volume syntax is in long form with a type. The prototype
+      confirmed this on a test project.
     - Example: `no-named-volumes` is `service.volumes.all(v, v.type != "volume")`. The engine runs each rule per
       service and reports the service, the key path and the message. Lint, edit diffs and deploy diffs show it,
       and an error blocks the apply.
@@ -644,8 +676,12 @@ Also approved as written (2026-12-14), to be changed later if needed:
       file's YAML nodes, not the resolved data, so they wait for a second rule kind. Quoting becomes one rule
       with a setting (ports and risky values, or all strings) instead of dclint's per-section rules. The
       convention is the user's to pick when it is built.
-    - **Lint baseline:** `docker compose config`, then stack's profile. compose-lint is evaluated in the prototype
-      for extra security checks. `.env` linting has no tool yet and is a gap.
+    - **Lint baseline (2026-12-14):** `docker compose config`, then stack's profile, then compose-lint.
+      compose-lint (MIT) adds security checks (no-new-privileges, `cap_drop`, resource limits, digest pinning,
+      read-only root filesystem) and reports line numbers. It runs in the runner image, which then needs Python.
+      Its own suppressions are not used: our exemptions (S6) are the only exemption record, and compose-lint
+      findings are filtered through them. Its `cap_drop` check overlaps with the user's own rule. `.env` linting
+      has no tool yet and is a gap.
   - **Source, decided:** a one-time import. The current rules (from the user's existing lint script)
     are rewritten once as CEL rules in the profile. After that the profile is the only home of the rules, and
     stack never reads the old source again.
