@@ -447,6 +447,37 @@ prototype code lives outside this repo.
 - **Not tested yet:** long Kopia streams through the core agent over unix sockets (A8), which belongs with the agent
   prototype.
 
+## Crash alerts (requirement)
+
+Added 2026-12-14. A crashed container must raise an alert, because nothing else will tell the user once stack owns
+restarts or boot, and a stack that is down is easy to miss.
+
+- **Alert on:** a container that exits non-zero, is OOM-killed, stays unhealthy for a set time, or loops on
+  restarts.
+- **Do not alert on:** a container the user stopped on purpose, or one Sablier stopped. Stack already tells idle from
+  a real problem.
+- **One detector:** the same conditions as the issue list in the stack view, so the detector drives both the list
+  and the alerts.
+- **Channels:** Discord and email, the channels the backup app already supports. Management offers them to every
+  plugin. This is separate from S8's Discord approvals, which use the interactions endpoint with buttons.
+- **Open:** who alerts when management or stack is down, since a dead component can't report itself. A candidate is
+  the core agent on each host, with its own copy of the channel settings. Not decided.
+- **Not decided here:** what owns startup after a reboot. That is a separate discussion.
+
+## Parked ideas
+
+Thoughts kept for later. None of these is decided.
+
+- **Deliver secrets without the client binary (2026-12-14).** If stack starts the containers, it could fetch secrets
+  from the secrets API and run `docker compose up` with them in the process environment, using compose's top-level
+  `secrets:` with an `environment:` source. Compose mounts each one as a file in the container.
+  - Tested in a throwaway project: the file in the container held the right value, the secret did not appear in the
+    container's environment in `docker inspect`, and the config hash was the same for different values, so no drift
+    and no recreate on a change. A plain `environment:` variable does show in `docker inspect` and changes the hash.
+  - Trade-offs: the app must read a file (many images support a `_FILE` variable; otherwise a wrapper), a changed
+    value is picked up only when the container is recreated, and a container started outside stack gets no secrets.
+  - It would replace the client binary and its mount, and fits stack owning startup order after a reboot.
+
 ## Open decisions: architecture
 
 - A1. Decided (2026-12-14): **install always goes through the stack plugin, by its API.**
