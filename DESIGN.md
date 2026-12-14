@@ -6,81 +6,58 @@ Status: design in progress. Nothing built. No code is written until the open dec
 
 - **2026-11-17:** first version, one app that absorbed secrets, backup and stack.
 - **2026-12-08, morning:** briefly a federated single pane of glass over standalone apps. Replaced the same day.
-- **2026-12-08, current:** voidgrid-management is the platform, and everything else is a plugin. Everything below
-  follows this direction.
+- **2026-12-08, afternoon to 2026-12-14:** management as a platform, with everything else a plugin in its own
+  container. Worked out in detail, then dropped as too much complexity for one person to build and read.
+- **2026-12-14, current:** one app. Stack, backup and secrets are features of management, switched on in settings.
+  Everything below follows this direction.
 
 ## Context
 
 The user runs a Docker homelab with several hosts. voidgrid-management is the one required install: one UI, one
-login, and one host agent per host. These are its features, all delivered as plugins:
+login, and one agent per host. These are its features, switched on in a settings page:
 
-- **secrets**, which exists today as a standalone app.
-- **backup**, which exists today as a standalone app.
 - **stack**, which doesn't exist yet. It manages compose stacks and replaces Dockhand and a manual deploy
-  workflow.
+  workflow. It is built first.
+- **backup**, which exists today as a standalone app.
+- **secrets**, which exists today as a standalone app. It keeps its client binary and API contract for now.
 
 This is for the user only, not for anyone else.
 
 ## Decisions made
 
-- **Management is required (2026-12-08).** Plugins don't run without it, and there is no standalone mode.
-- **Everything is a plugin (2026-12-08).** secrets, backup and stack are all plugins of voidgrid-management.
-- **Single track (2026-12-08).** A feature is built once, as a plugin, and shows up in management's UI. Plugins
-  have no standalone UI of their own.
-- **The core lives in voidgrid-management (2026-12-08).** There is no separate core module. The plugin SDK is part
-  of management:
-  - **The plugin contract and its types.**
+- **One app (2026-12-14).** Everything is a feature of management, in one container. See A2 for the accepted cost.
+- **Features are switched on in settings (2026-12-14).** A switched-off feature has no pages or routes (A1).
+- **The app is built once, in one repo (2026-12-14).** A Go package per feature, with the shared parts in the core:
   - **Auth:** OIDC, sessions and machine tokens. Start from the existing secrets app's auth package, a superset of
     the backup app's.
   - **Common services:** audit, httpsec and version.
   - **The terminal theme:** `terminal.css` and the `layout.html` shell, `#33ff66` on black, in monospace.
   - **Agent enrollment and PKI.**
-- **One core agent per host, plus one agent container per plugin (2026-12-14, replaces 2026-12-08).**
-  - The core agent handles enrollment, PKI and the core gRPC service (Ping, RenewCertificate, Logs). A plugin's
-    agent side runs in its own container, delivered by stack (A1, A8). The agent doesn't ship plugins.
-  - Base: the backup app's enrollment, PKI and registry layers. Enrollment uses a pinned enrollment code, the
-    private CA renews certificates, and the server dials the agent over mutual TLS.
-  - Each plugin's agent container has its own gRPC service.
-- **Monorepo (2026-12-08).** Plugins live in voidgrid-management as `plugins/secrets`, `plugins/backup` and
-  `plugins/stack`. The SDK and every plugin change together in one commit. Each plugin can still be built as its
-  own image, and a plugin can be split into its own repo later, once the contract settles.
+- **One agent per host (2026-12-14).** See A8.
 - **Existing installs are left alone (2026-12-08).** The running standalone secrets and backup installs stay
   exactly as they are, because they work. Nothing in this project changes them: no new versions, no config edits,
   no restarts, no writes to their data.
-- **Moving over imports everything (2026-12-08).** When the user moves to management, each plugin MUST import the
-  current install's configuration and data. Nothing is set up again by hand. See "Import of existing installs".
-- **One-click plugin install (2026-12-08).** The user installs a plugin from management's UI in one click. The
-  mechanism is decided in A1.
+- **Moving over imports everything (2026-12-08).** When the user moves a feature into management, it MUST import
+  the current install's configuration and data. Nothing is set up again by hand. See "Import of existing installs".
 - **Kept from earlier versions:**
   - Nothing runs outside a container (no systemd service).
   - Go 1.27, plus a standard pre-commit setup: gitleaks, a lint script that runs golangci-lint v2.15.0 in Docker,
     and the shared markdownlint.
   - MCP comes last, and only if it proves worth it.
 
-## What a plugin provides (draft)
-
-- **Manifest:** name, version, the management API version it targets, the hosts it needs an agent part on,
-  permissions (Docker socket, paths), and migrations.
-- **Server side:** routes and pages mounted inside management's UI, its own tables or database, and background
-  jobs.
-- **Agent side:** a gRPC service that runs on host agents, where needed (backup and stack yes, secrets probably
-  only for its `run`/sidecar injection).
-- **Management gives every plugin:** the signed-in user, audit, the theme and layout, settings storage, agent
-  access, and log/event streaming (SSE).
-
-## What each existing app needs
+## What each existing app becomes
 
 - **The secrets app:**
   - Already has a huma `/api/v1` with OpenAPI, sessions, tokens, groups, audit, and the `run`/`agent` injection
     modes.
-  - Becomes a plugin: its auth and theme move into management's core, and its pages move into management's UI.
-  - Machine tokens for consumers (`run`, sidecar) still work.
+  - Becomes a feature: its auth and theme move into management's core, and its pages move into management's UI.
+  - Machine tokens for consumers (`run`, sidecar) still work, and the client binary stays for now.
 - **The backup app:**
   - Already has the server/agent split with mTLS enrollment, about 25 Kopia RPCs, and an HTML UI with six
     read-only JSON routes.
-  - Becomes a plugin: its enrollment and PKI become management's agent core, and its Kopia RPCs become the backup
-    plugin's agent service.
-- **Stack:** greenfield, written as a plugin from the start.
+  - Becomes a feature: its enrollment and PKI become management's agent core, its Kopia RPCs become the backup part
+    of the one agent, and its JSON routes become part of the API.
+- **Stack:** greenfield, written as a feature from the start.
 
 ## Import of existing installs
 
@@ -94,7 +71,7 @@ Facts below are from the existing apps' code. The schema versions are checked at
   - It never stops, restarts or reconfigures the old containers.
   - It reads through read-only mounts (I1).
 - **Repeatable rehearsal.** An import can run any number of times while the old install keeps running, into a
-  throwaway or fresh plugin, to check the result. Re-running replaces the earlier import.
+  throwaway or fresh copy of the feature, to check the result. Re-running replaces the earlier import.
 - **Imported but dormant until cutover.**
   - Two servers must never drive the same agents or Kopia repositories at once: double backups, and
     maintenance racing on one repo.
@@ -120,10 +97,10 @@ What is imported:
   - Secret values are bound to their secret `id` through the encryption's associated data. The import either keeps
     every `id` or decrypts and re-encrypts each value (I3).
   - TOTP seeds and the OIDC client secret are encrypted with the root key directly.
-- **Machine tokens keep working.** They are stored as unsalted SHA-256, so the plugin verifies the same hashes and
-  no consumer gets a new token.
+- **Machine tokens keep working.** They are stored as unsalted SHA-256, so management verifies the same hashes and no
+  consumer gets a new token.
 
-Containers that fetch secrets at start must keep working. The plugin must serve the same `/api/v1/env` contract and
+Containers that fetch secrets at start must keep working. Management must serve the same `/api/v1/env` contract and
 publish a compatible client binary. Otherwise each consumer's URL and mount change at cutover (I4, I7).
 
 The secrets account and OIDC settings have to be merged with management's own login (I6).
@@ -145,7 +122,7 @@ What is imported:
 - **The PKI** (CA certificate and key), so enrolled agents don't re-enroll. The server certificate can be reissued
   from the same CA.
 - **Credentials are encrypted on the way in.** Kopia passwords, S3/SFTP credentials and the OIDC client secret are
-  plaintext in the catalog today; the plugin stores them encrypted with management's key.
+  plaintext in the catalog today; management stores them encrypted with its own key.
 - **Env-only and mount config:** cache sizes and dirs, the poll interval, the restore path and the SFTP key path,
   read from the old compose file, which the container labels point to.
 - **Not imported:** the session key (users sign in again) and the Kopia caches (rebuilt; copying them is optional).
@@ -169,33 +146,32 @@ The agent changes too, from the old backup agent to management's host agent:
     taken from their compose labels.
   - It checks that each is a supported version: the image version and the `schema_migrations` version.
   - It then shows an import function for each one found.
-  - The import is one-time in production. During testing it must run many times, so there is a way to reset a
-    plugin and import again.
+  - The import is one-time in production. During testing it must run many times, so there is a way to reset a feature
+    and import again.
 - I3. Decided (2026-12-08): **keep the old secret ids and ciphertext.**
   - The importer copies the rows as they are, plus `sqlite_sequence`, so new ids continue after the old ones. It
     never decrypts a value to import it, only to verify it.
-  - The plugin keeps INTEGER AUTOINCREMENT ids and the same associated data. Changing either needs a migration
+  - Management keeps INTEGER AUTOINCREMENT ids and the same associated data. Changing either needs a migration
     that re-wraps the data keys.
   - The old root key is stored encrypted under management's key. A later rotation re-wraps the data keys only; the
     values themselves never change (`key_version`).
 - On hold (2026-12-14): **I4, I7 and the secrets part of I5 wait until secrets is converted.** The user will work on
   them then. They are I4, how the consumers of the secrets API switch over at cutover, and I7, how the consumer
-  client binary changes. Proposals discussed so far: the plugin takes over the old service's network name only
-  after the old container is stopped, and publishes the client binary where the consumers fetch it. Rollback stops
-  the plugin and starts the old container, and discards what was written after the switch. None of this is
-  approved.
-- I5. Decided (2026-12-08): **cutover is one plugin at a time.** Still to define for each plugin:
-  - the switch itself (stop the old install, final import, un-pause the plugin)
-  - the rollback: stop the plugin and start the old install again, which was never changed
-  - On hold (2026-12-14): the switch and rollback steps for each plugin are defined when that service is moved to
-    a plugin, not before. Backup's come at step 4 of A6, secrets' at step 6.
+  client binary changes. Proposals discussed so far: management takes over the old service's network name only after
+  the old container is stopped, and publishes the client binary where the consumers fetch it. Rollback switches the
+  feature off and starts the old container, and discards what was written after the switch. None of this is approved.
+- I5. Decided (2026-12-08): **cutover is one feature at a time.** Still to define for each feature:
+  - the switch itself (stop the old install, final import, un-pause the feature)
+  - the rollback: switch the feature off and start the old install again, which was never changed
+  - On hold (2026-12-14): the switch and rollback steps for each feature are defined when that service is moved into
+    management, not before. Backup's come at step 4 of A6, secrets' at step 6.
 - I6. Decided (2026-12-08): **management gets its own new OIDC client.**
   - The old installs' OIDC clients are never touched.
   - Their accounts, OIDC settings and recovery codes are not imported; only data is.
   - Imported audit entries are matched to the user by OIDC subject or email.
   - Management has its own recovery codes (A7).
 
-## Stack plugin
+## Stack
 
 Stack material carried over from the 2026-11-17 doc and an earlier stack design.
 
@@ -208,16 +184,17 @@ Stack material carried over from the 2026-11-17 doc and an earlier stack design.
   - Adopting a stack means reading those labels.
   - Stopped containers keep their labels, so Sablier-idled stacks show up.
   - A stack that is fully `down` is registered by path.
-- **Compose control** runs through the stack plugin's agent side:
+- **Compose control** runs through stack's agent side:
   - `docker compose` on the CLI for up, down, pull, restart and logs.
   - The Docker API for inspect, events and stats.
   - `docker compose config` is the only compose parser.
   - Compose paths are bind-mounted into the agent container at identical host paths.
-- Update checks. Updates run `docker compose pull` then `docker compose up -d`, after a diff and your confirmation (S4).
+- Update checks. Updates run `docker compose pull` then `docker compose up -d`, after a diff and your confirmation
+  (S4).
 - Self update of management and the agent (open decision S3).
 - Compose file management, with an automatic backup before every edit.
 - Linting for YAML, compose and `.env`.
-- **IPAM:** the plugin writes literal `ipv4_address` pins into compose files, so the files stay self-contained. The
+- **IPAM:** stack writes literal `ipv4_address` pins into compose files, so the files stay self-contained. The
   network map comes from the same data. Existing networks and the per-network setting are S5.
 - **Rules** live in a profile, with the user's own rules as the default, not hardcoded: Traefik, an auth
   provider and Sablier specifics are rules in the profile.
@@ -226,12 +203,12 @@ Stack material carried over from the 2026-11-17 doc and an earlier stack design.
   - Rule source is open decision S6.
 - **Deploy page:**
   1. Paste a repo URL, then pick a host and a target path.
-  2. The plugin clones the repo, runs `docker compose config`, then the rules engine.
+  2. Stack clones the repo, runs `docker compose config`, then the rules engine.
   3. The gate questions become dropdowns: network, auth pattern, auth role (queried live from Traefik),
      Sablier, and the secrets mapping.
   4. A diff is shown.
   5. An explicit Deploy button. No LLM required.
-- **Secrets:** uses the secrets plugin through management. How plugins call each other is open decision A4.
+- **Secrets:** uses the secrets feature as an ordinary call (A4).
 - Volume pruning with a quick "Prune unused volumes" button; image management like Dockhand.
 - Git or GitHub as backup for stack files, with gitleaks built in (open decision S1).
 - Stack audit.
@@ -241,7 +218,7 @@ Stack material carried over from the 2026-11-17 doc and an earlier stack design.
 
 ## Dockhand parity
 
-Added 2026-12-14. The user wants every Dockhand feature in the stack plugin, so Dockhand can be retired. The list
+Added 2026-12-14. The user wants every Dockhand feature in stack, so Dockhand can be retired. The list
 is from [Dockhand's README](https://github.com/Finsys/dockhand), which is the only source read. Dockhand is
 licensed under the BSL 1.1, so features are copied as ideas and no code is.
 
@@ -249,10 +226,10 @@ Already in the design:
 
 - Compose stacks, with an editor and a diff (S2).
 - Deploy from a Git repo, as the deploy page, and Git history of stack files (S1).
-- Multiple hosts, through the core agent and the per-plugin agent containers (A8).
+- Multiple hosts, through the agent on each host (A8).
 - Image management and volume pruning.
 - The activity log, as management's audit.
-- Sign-in, as management's login. Dockhand's Restic backups are the backup plugin's job, not stack's.
+- Sign-in, as management's login. Dockhand's Restic backups are the backup feature's job, not stack's.
 
 Decided with the parity list (2026-12-14):
 
@@ -263,7 +240,7 @@ Decided with the parity list (2026-12-14):
 New to the design, to be designed:
 
 - **Containers:** start, stop, restart, and live status, CPU, memory and ports.
-- **Logs:** real-time streaming, over the SSE log stream management already gives plugins.
+- **Logs:** real-time streaming, over SSE.
 - **Shell:** an interactive terminal into any container.
 - **Compose and `.env` editor:** in the browser, with lint as you type (S9). There is no file browser.
 - **Images:** tags, sizes, available updates, layers and cleanup of unused images.
@@ -306,23 +283,24 @@ Open decisions:
   - **How it runs:** cron entries in 24-hour time in the user's timezone, stored in stack's data with the same history
     and rollback as stack files (S1). One operation per stack at a time: a schedule that finds the stack busy skips
     that run and logs it. A missed run is logged and not replayed.
-  - **Notifications and approvals through Discord (2026-12-14).** Like an existing Discord bot of the user's: one message
+  - **Notifications and approvals through Discord (2026-12-14).** Like an existing Discord bot of the user's: one
+    message
     per item with buttons, an interactions endpoint, and an admin channel for buttons that change things. This is
-    a management-level feature that every plugin can use, so it is designed there, not in stack.
+    a feature of the core that every other feature can use, so it is designed there, not in stack.
     - Decided: a pending update posts to the admin channel with Approve and Skip, and only a
-      Discord user linked to a management admin can press them. A pending item with a flagged permission change
-      (A1b) can only be approved in the UI, never from Discord.
+      Discord user linked to a management admin can press them. A pending item whose diff adds a flagged item (a new
+      mount, the Docker socket) can only be approved in the UI, never from Discord.
     - That bot's endpoint needs its own Traefik router without `f2b`, since Discord sends bad signatures on
       purpose. The same would apply here.
 - S9. Decided (2026-12-14): **a scoped shell, no file browser, and an in-browser editor with lint.**
   - **Shell:** the stack agent runs `docker exec` with a terminal through the Docker API, streamed over a websocket
-    through management's API (A10). It crosses the core agent, so the A8 check on long streams covers it.
-  - **Scopes:** `exec` is a scope of its own, not part of a plugin's read or write scope, so an AI token never gets
+    through management's API (A10). It crosses the agent (A8).
+  - **Scopes:** `exec` is a scope of its own, not part of read or write, so an AI token never gets
     it unless the user grants it explicitly.
   - **Audit:** each session writes an audit entry with who, which container, and start and end. What was typed is
     not recorded.
-  - **Excluded by default:** the secrets container and the agent containers, because they hold the root key and
-    the Docker socket. A plugin's manifest can flag its containers as no-exec. There is no override in the UI.
+  - **Excluded by default:** management's own container and the agent containers, because they hold the root key and
+    the Docker socket. There is no override in the UI.
   - **No file browser** for containers or volumes (the user, 2026-12-14). The user doesn't need it.
   - **Compose and `.env` editor, with lint as you type, like a markdown editor's validator** (markers in the
     editor and a Problems panel that jumps to the line). Every lint layer shows in it, including the rules (S6):
@@ -354,7 +332,7 @@ Open decisions:
 
 ## Stack view
 
-Started 2026-12-14. The stack view is the stack plugin's UI inside management's terminal-style layout.
+Started 2026-12-14. The stack view is stack's UI inside management's terminal-style layout.
 
 Decided:
 
@@ -444,8 +422,6 @@ prototype code lives outside this repo.
   correctly.
 - **compose-lint 1.11.1 (MIT):** found security issues in a tiny file, reports line numbers, and has JSON and SARIF
   output. Added to the lint baseline (S6).
-- **Not tested yet:** long Kopia streams through the core agent over unix sockets (A8), which belongs with the agent
-  prototype.
 
 ## Crash alerts (requirement)
 
@@ -459,10 +435,11 @@ restarts or boot, and a stack that is down is easy to miss.
 - **One detector:** the same conditions as the issue list in the stack view, so the detector drives both the list
   and the alerts.
 - **Channels:** Discord and email, the channels the backup app already supports. Management offers them to every
-  plugin. This is separate from S8's Discord approvals, which use the interactions endpoint with buttons.
+  feature. This is separate from S8's Discord approvals, which use the interactions endpoint with buttons.
 - **Open:** who alerts when management or stack is down, since a dead component can't report itself. A candidate is
-  the core agent on each host, with its own copy of the channel settings. Not decided.
-- **Not decided here:** what owns startup after a reboot. That is a separate discussion.
+  the agent on each host, with its own copy of the channel settings. Not decided.
+- **Deferred (2026-12-14):** what owns startup after a reboot, and managed boot. The user will take orchestration
+  up once everything else is stable.
 
 ## Parked ideas
 
@@ -480,132 +457,83 @@ Thoughts kept for later. None of these is decided.
 
 ## Open decisions: architecture
 
-- A1. Decided (2026-12-14): **install always goes through the stack plugin, by its API.**
-  - Management asks the stack plugin to install a plugin. Stack adds the service to the compose file, then starts
-    only that service (`docker compose up -d --no-deps <service>`). The rest of the stack is never restarted.
-  - Management itself needs no Docker socket for this.
-  - The stack plugin has to exist first, so it ships with the base install (bootstrap, ties to S3).
-  - Sub-questions, open (2026-12-14):
-    - A1a. Decided (2026-12-14): **the plugin's image carries its own manifest**, including its compose service
-      lines (image, networks, mounts, env). Stack pulls the image, reads the manifest, and shows the service lines
-      in a diff before adding them. There is no catalog in management.
-    - A1b. Decided (2026-12-14): **images only from `ghcr.io/voidgrid/`, started by an approved digest.**
-      - Stack records the digest when you approve an install, and starts the plugin by that digest, not by the
-        `:beta` tag. Cosign signing is left out for now.
-      - Update flow: stack checks what the tag points to now, and a new digest is pulled and its manifest read. You
-        see a diff (old and new digest, version, any change to the service lines) and approve it. Stack records
-        the new digest and runs `up -d --no-deps <service>`, so only that plugin recreates. Rollback is the
-        previous digest, which stack keeps.
-      - A new permission in the manifest (a mount, the Docker socket) is its own highlighted line in the diff.
-      - Unattended updates are off by default. A per-plugin opt-in is possible only while its manifest
-        permissions are unchanged (S4).
-      - **Stack** does the work and enforces the rules: digest checks, pull, manifest read, diff, compose edit,
-        `up`, the `ghcr.io/voidgrid/` restriction, and the approved and previous digests. It does not trust
-        management to enforce them.
-      - **Management** shows the diff, authenticates the user, writes the audit entry and passes the approval to
-        stack's API. An AI token can read pending updates but can't approve them unless scoped to.
-    - A1c. Decided (2026-12-14): **a plugin update is shown in a diff and approved by you** (see A1b). Only that
-      plugin's service recreates. Unattended updates are off by default, with a per-plugin opt-in only while the
-      manifest permissions are unchanged. Same rule as S4.
-    - A1d. Decided (2026-12-14): **a plugin's agent side is its own container on each host that needs it.** It is
-      delivered by the same install flow as the server side (A1a, A1b), by stack on that host. See A8.
-    - A1e. Decided (2026-12-14): **bootstrap is one `docker-compose.yaml` and a documented first `up -d`** that
-      brings up management, stack and secrets. After that, stack manages the file, including its own service and
-      management's. Stack updates itself as in S3.
-- A2. Decided (2026-12-14): **out of process, in one docker-compose.**
-  - Each plugin runs as its own container, talking to management over an internal API (gRPC or HTTP). Go's `plugin`
-    package is not an option.
-  - Management and every plugin are services in a single docker-compose, and the stack plugin manages that compose
-    for deployment.
-  - **Secrets always stays up, and so does its API.** A crash or restart of management or any other plugin must
-    not take secrets down. This ties to A7.
-  - A1 and A8 follow from this and are decided. Still to settle: the wire protocol between management and a plugin
-    (see A10). Stack managing the compose that contains itself is a bootstrap case; it ties to S3.
-- A3. Decided: monorepo (see "Decisions made").
-- A4. Decided (2026-12-14): **plugin-to-plugin calls go through management, and the manifest declares what a plugin
-  may call.**
-  - A plugin's manifest lists its dependencies (for example secrets, read only; stack, list stacks) and the API
-    version it needs of each.
-  - A plugin calls another through management's aggregated API (`/api/v1/<plugin>/...`) with its own scoped service
-    token, the same API a person or an AI uses. Management checks the call against the manifest, writes an audit
-    entry, and proxies it.
-  - The install diff shows the dependencies the plugin will be allowed to call. A missing dependency blocks the
-    install and offers to install it too, and an incompatible dependency version is caught before it breaks the
-    caller.
-  - Cost: cross-plugin calls fail while management is down. Consumers fetching secrets at boot are not
-    plugin-to-plugin calls and still call secrets directly (A2).
-- A5. Decided: existing installs are left alone, and moving over imports everything. The import's own
-  decisions are I1–I7.
-- A6. Decided (2026-12-14): **build order, secrets last.** Nothing can be a plugin before the contract exists, and
-  installing goes through stack (A1). Secrets goes last because it is the most structural: its root key, secret
-  ids and ciphertext can't be redone by hand, while backups can be redone if needed.
-  1. **Management core:** the plugin contract and manifest, auth (from the existing secrets app's auth package), the theme
-     and layout, audit, and the aggregated API.
-  2. **Core agent:** enrollment and PKI, from backup's `internal/{enroll,pki}`.
-  3. **Stack plugin, first part:** adopting existing stacks read-only, the plugin install flow, update diffs and
-     self update (the S3 prototype comes first). This is a working Dockhand replacement, with the old installs
-     untouched.
-  4. **Backup plugin**, with its agent containers and its dormant import.
-  5. **Stack plugin, second part:** the deploy page, IPAM, rules and linting. The deploy page's secrets mapping
-     is added after step 6, because it needs the secrets plugin.
-  6. **Secrets plugin:** a lift of existing code, with its import and cutover (I4, I5, I7, on hold until then).
-- A7. Decided (2026-12-14): **management is for control, never a runtime dependency, and each plugin has a host-level
-  recover command.**
+The platform is one app (2026-12-14, replacing the plugin design). Stack, backup and secrets are features of
+management, switched on in settings. Earlier decisions A1, A2, A4 and A8 were written for plugins and are replaced
+here. The plugin design is kept in git history.
+
+- A1. Decided (2026-12-14): **features are switched on in a settings page.** There is nothing to install.
+  - A switched-off feature has no pages, routes or nav entries.
+  - **Self update trust (from the plugin design's image trust rule):** images only from `ghcr.io/voidgrid/`,
+    started by an approved digest, never by the `:beta` tag. Stack records the digest when the user approves an
+    update, shows a diff (old and new digest, version, any change to the service lines) and keeps the previous
+    digest for rollback. Cosign signing is left out for now.
+  - **Bootstrap:** one `docker-compose.yaml` and a documented first `up -d` brings up management. After that,
+    stack manages the file, including management's own service. Management updates itself as in S3.
+- A2. Decided (2026-12-14): **one app, one container.** This reverses the earlier out-of-process decision.
+  - Stack, backup and secrets run inside the management process, with one database and one API.
+  - **Accepted cost:** an update or restart of management restarts secrets and backup too. Checked in the code
+    (not tested at runtime):
+    - The secrets client `run` retries for 30 seconds by default (`--timeout`), and the `agent` mode keeps the
+      last values during an outage, so a restart of a few seconds is harmless.
+    - A backup run in flight when the server restarts is marked failed, and the agent resumes any paused
+      containers. The next run goes ahead.
+  - **Docker socket:** management's container holds it, because stack lives in it.
+  - A secrets and backup outage lasts as long as a management outage. The mitigations are fast restarts, the
+    recover commands (A7) and crash alerts.
+- A3. Decided (2026-12-14): **one repo, one binary,** with a Go package per feature. Splitting a feature out later is
+  possible but not planned.
+- A4. Decided (2026-12-14): **features call each other as ordinary Go calls.** There is no plugin contract, manifest,
+  registration, signed identity header or reverse proxy.
+- A5. Decided: existing installs are left alone, and moving over imports everything. The import's own decisions are
+  I1–I7.
+- A6. Decided (2026-12-14): **build order.** Stack comes first (the user's choice). Secrets comes last because it is
+  the most structural: its root key, secret ids and ciphertext can't be redone by hand, while backups can be redone
+  if needed.
+  1. **Management core:** the app shell, auth (from the existing secrets app's auth package), the theme and layout,
+     audit, settings with feature switches, and the API.
+  2. **Agent:** enrollment and PKI, from backup's enrollment and PKI layers.
+  3. **Stack, first part:** adopting existing stacks read-only, update diffs and self update (the S3 prototype is
+     done). This is a working Dockhand replacement, with the old installs untouched.
+  4. **Backup,** with its agent side and its dormant import.
+  5. **Stack, second part:** the deploy page, IPAM, rules and linting. The deploy page's secrets mapping is added
+     after step 6, because it needs secrets.
+  6. **Secrets:** a lift of existing code that keeps the client binary and its API contract for now, with its
+     import and cutover (I4, I5, I7, on hold until then).
+- A7. Decided (2026-12-14): **break-glass.** Management is one app now, so only stacks keep running without it.
   - **Local login:** management has its own recovery codes (I6), which work with no OIDC provider. Sessions already
     open keep working.
-  - **Plugins keep running without management:**
-    - Secrets keeps serving its API with machine tokens (A2).
-    - Backup jobs keep running on their schedule.
-    - Stacks are plain compose files, and adopting them was read-only (S2), so stopping stack or management leaves
-      them running.
-    - Only the UI, the aggregated API and cross-plugin calls stop.
+  - **What keeps running when management is down:** stacks, because they are plain compose files and adopting them
+    was read-only (S2). Secrets, backup and the UI are down with management, which is the accepted cost in A2.
   - **Recover commands**, run with `docker exec` or `docker compose run` while management is down:
     - Management: reset the recovery codes and mint a break-glass admin token.
-    - Secrets: the existing `recover` (reset the account).
-    - Backup: the pattern of the backup app's existing recover command (restore from a repository without the server).
-    - Stack: list the stacks and compose files it knows about, so plain `docker compose` works by hand.
-  - **Cold start after a full outage:** a documented start order in the compose file, using healthchecks: secrets
-    first, then management, then everything else. Management must start without needing any other plugin.
-- A8. Decided (2026-12-14): **per-plugin agent containers.**
-  - Each host runs a small core agent (enrollment, PKI, Ping, RenewCertificate, Logs) plus one agent container per
-    plugin that needs a part there (backup, stack, and secrets only if its sidecar injection needs one).
-  - A plugin's agent container comes from the plugin's own manifest, pinned by approved digest, and is started
-    with `up -d --no-deps` like any other service. Updating one never restarts another.
-  - **No certificates for plugin agents.** Only the core agent speaks mTLS to management (enrolled with the `vbr1-`
-    code and renewed by the private CA, as backup does today). Plugin agent containers talk to the core agent over
-    a unix socket in a per-host directory mounted into them, and file permissions on that directory control who
-    can connect. They hold no keys of their own.
-  - **One port per host, routed by gRPC service name.** Management dials the core agent's single mTLS port, and the
-    core agent forwards each call by service name to the matching plugin agent's socket, adding the caller's
-    identity. Plugin agents publish no host ports. Cost: every agent call crosses the core agent, and updating it
-    briefly interrupts agent traffic on that host. The prototype must check that long Kopia streams pass through it.
-  - **Permissions are the service lines.** The manifest has no separate permission list (A1a), so it can't drift
-    from what runs. The install and update diff highlights the Docker socket, any read-write bind mount, running
-    as root, added capabilities, privileged mode and host networking. The approved set is stored per plugin
-    version (A1b), and an update that adds an item needs a fresh, highlighted approval. Stack's lint rules apply
-    (`cap_drop`, `no-new-privileges`, a set user), and holding the Docker socket needs an explicit waiver.
-- A9. On hold (2026-12-14): **MCP comes later.** For now the user and any AI use the aggregated API (A10). If MCP is
-  built, it is generated from the merged OpenAPI spec.
+    - Secrets: the existing recover command (reset the account).
+    - Backup: the pattern of the backup app's existing recover command (restore from a repository without the
+      server).
+    - Stacks: list the stacks and compose files it knows about, so plain `docker compose` works by hand.
+  - **Cold start:** management starts without needing any other service. Startup order after a reboot is deferred until
+    everything else is stable (see "Crash alerts").
+- A8. Decided (2026-12-14): **one agent container per host,** with every feature's agent side compiled into one
+  binary.
+  - It handles enrollment, PKI and a gRPC service (Ping, RenewCertificate, Logs, and each feature's calls). It
+    enrolls with a pinned enrollment code, the private CA renews its certificate, and management dials it over
+    mutual TLS, as backup does today.
+  - The agent holds the Docker socket on its host. Its permissions: the socket, the stack directories, and what
+    backup needs. Stack's lint rules apply (`cap_drop`, `no-new-privileges`, a set user), and holding the Docker
+    socket needs an explicit waiver.
+  - Updating the agent uses the same helper pattern as S3, run on that host.
+- A9. On hold (2026-12-14): **MCP comes later.** For now the user and any AI use the API (A10). If MCP is built, it
+  is generated from the OpenAPI spec.
 - A10. Decided (2026-12-14): **the API.**
-  - **Aggregation:** management aggregates every plugin's API as `/api/v1/<plugin>/...` plus one merged OpenAPI
-    document, so a person or an AI uses one API and one token. If MCP is built (A9), it is generated from that
-    merged spec.
-  - **Style:** every plugin's server side is HTTP and JSON, a huma `/api/v1` with its own OpenAPI document, as
-    secrets has today. huma serves `/openapi.json`, `/openapi.yaml` and a `/docs` page, so Swagger is not needed.
-    Management's merged spec has its own `/docs`. gRPC stays only between management or a plugin and its host
-    agents (mTLS). The wire protocol between management and a plugin is plain HTTP on the internal network.
-  - **Auth through management:** one token scheme, minted in management and scoped per plugin and by read/write.
-    Management checks the token and forwards the call with a signed identity header, which a plugin trusts only
-    over the internal network.
-  - **Auth direct to a plugin:** only plugins that must work with management down accept their own tokens. That is
-    secrets, with its existing `vgs_…` machine tokens, so the consumers don't change. Everything else is reachable
-    only through management.
-  - **Secrets keeps its own endpoint**, serving the same `/api/v1/env` contract (I4), and it is also reachable
-    through the aggregated API.
+  - **One API:** management serves one huma `/api/v1` with one OpenAPI document and a `/docs` page, so Swagger is
+    not needed. A person or an AI uses one API and one token.
+  - **Auth:** one token scheme, scoped per feature and by read/write. A scope for the shell (`exec`) is separate
+    and is never part of read or write, so an AI token never gets it unless the user grants it explicitly.
+  - **Secrets contract:** secrets keeps its `vgs_…` machine tokens and its `/api/v1/env` contract, served by
+    management, so its consumers don't change (I4, I7).
   - **The UI is built on the same API.** Nothing is UI-only. The UI uses the session cookie and everything else
-    uses tokens. Backup's six read-only JSON routes become part of its plugin API.
+    uses tokens. gRPC is used only between management and the host agents.
 
-## Open decisions: stack plugin
+## Open decisions: stack
 
 - S1. Decided (2026-12-14): **stack owns the history of stack files, with an optional GitHub push.** It replaces the
   user's current workflow of copying stack files into a separate repo by hand.
@@ -617,7 +545,7 @@ Thoughts kept for later. None of these is decided.
     **Gitleaks is built in** and scans before each commit and again before each push. A finding blocks it.
   - **GitHub is optional:** off by default and set per stack, pushing only while enabled. The documentation says
     the remote must be a private repo, and the UI says so where the remote is set.
-  - **Backup plugin:** it can cover the compose directories, including the `.env` files, once it exists.
+  - **Backup:** it can cover the compose directories, including the `.env` files, once it exists.
   - Not needed until the deploy page. The first stack part only needs the file backup before every edit.
 - S2. Decided (2026-12-14): **do not recreate stacks.** The user dislikes this (a Dockhand failing).
   - **Adoption is read-only and never runs `up`.** Listing, inspecting and adopting use the Docker API and the
@@ -642,22 +570,23 @@ Thoughts kept for later. None of these is decided.
     job waits for it to be healthy. Job state is kept on the server, not in the browser, so the UI shows
     "reconnecting" and picks the job back up.
   - **Tested in the prototype (2026-12-14):** see "Prototype results".
-- S3. Decided (2026-12-14): **stack updates itself through a helper container.** Everything else (management, the
-  core agent, every other plugin) updates in the normal flow (A1b).
+- S3. Decided (2026-12-14): **management updates itself through a helper container, run by stack.** The agent updates
+  through the same helper on its host (A8). Stacks the user manages update in the normal flow (S4). The image trust
+  rule in A1 applies to both.
   - A container can't recreate itself: compose would stop the process doing the work partway through.
   - You approve the new digest in a diff first. Stack then starts a short-lived helper through the Docker API with
     `--rm`, the Docker socket, the compose directory at the same path as on the host, and a state directory. The
     compose file never moves. The Docker daemon owns the helper, so stopping stack doesn't stop it, and it is not
     part of the compose project.
-  - The helper is the currently running (old, known-good) stack image, run with an `updater` subcommand, so the
+  - The helper is the currently running (old, known-good) management image, run with an `updater` subcommand, so the
     update and rollback code is the old version's.
   - Steps: back up the compose file, replace the image line with the new digest (temp file and rename, comments
-    and mode kept), run `docker compose up -d --no-deps --pull never stack`, poll the new container's health until
+    and mode kept), run `docker compose up -d --no-deps --pull never management`, poll the new container's health until
     a timeout. On timeout, restore the backup and `up` again. Write the outcome (phase, old and new digest,
     result) to the state file, then exit.
   - If the helper dies midway, the state file shows the phase and the compose backup remains for manual recovery.
-    The new stack reports an unfinished update at startup, and management warns if stack hasn't come back after a
-    timeout.
+    The new management reports an unfinished update at startup, and the agent on each host warns if management
+    hasn't come back after a timeout.
   - Stack refuses to start an update while one of its own operations is running.
   - **Tested in the prototype (2026-12-14):** see "Prototype results". Two additions came out of it. The helper runs
     as root, so it copies the owner and mode of the compose file onto every file it writes (the compose file, its
@@ -665,9 +594,9 @@ Thoughts kept for later. None of these is decided.
     startup, because a helper killed midway leaves the old container running.
 - S4. Decided (2026-12-14): **updates via pull + `up -d` are shown in a diff and need your confirmation.**
   - Unattended updates are off by default, with a per-stack opt-in that can be turned on later.
-  - This is the same rule as plugin updates (A1b, A1c).
+  - This is the same rule as management's own updates (A1, S3).
 - S5. Decided (2026-12-14): **IPAM is optional per network, with these features when it is on for a network.**
-  - **Optional, per network:** a setting on each network, not one switch for the plugin. For a network where it is
+  - **Optional, per network:** a setting on each network, not one switch for stack. For a network where it is
     off, stack never writes `ipv4_address` for it and leaves it out of the network map.
   - **Query:** stack reads a network's current allocations (`docker network inspect`) and picks free addresses
     outside any `ip_range`.
@@ -716,7 +645,7 @@ Thoughts kept for later. None of these is decided.
   - **Source, decided:** a one-time import. The current rules (from the user's existing lint script)
     are rewritten once as CEL rules in the profile. After that the profile is the only home of the rules, and
     stack never reads the old source again.
-  - **The rules are part of the stack plugin.** The profile lives in the plugin's data, not in management.
+  - **The rules are part of stack.** The profile lives in stack's data.
   - **Rules can be excepted.** Some containers need what a rule forbids, for example a specific UID:GID instead of
     `1000:1000`.
     - An exemption names the rule, the scope (one service, or a whole stack) and a required reason, and is
@@ -728,11 +657,13 @@ Thoughts kept for later. None of these is decided.
 
 ## Where the plan is thin
 
-- **Blast radius:** the agent holds the Docker socket (root-equivalent) and runs code that management delivers.
-  - Plugin delivery must be authenticated, for example signed artifacts or pinned digests.
+- **Blast radius:** management's container and the agents hold the Docker socket (root-equivalent), and management
+  also carries the login, secrets and backup.
+  - Updates must use approved digests (A1).
   - It needs a `root-hardening` lint waiver; use `no-new-privileges` and `cap_drop: [ALL]`.
-- **Single point of failure:** management being required means every feature stops when it is down (see A7).
-- **Contract churn:** the plugin contract will change often early on; the monorepo keeps each change in one commit.
+- **Single point of failure:** management is one app, so every feature except stacks themselves stops when it is down
+  (see A2 and A7).
+
 - **Multi-host path quirks:** a host may see another host's files under a different path, so each host
   needs a path mapping.
 - **Sablier:** idle-stopped containers look unhealthy, so health and update logic must understand them.
@@ -742,5 +673,5 @@ Thoughts kept for later. None of these is decided.
 - **Updates** need digest checks and a rollback story.
 - **Traefik's API** lists only middlewares that are defined (f2b and crowdsec via plugins), not every plugin
   available.
-- **Scope is large:** management core, agent core, plugin delivery, three plugins and migrations. The user is
+- **Scope is large:** management core, the agent, three features and migrations. The user is
   reading the Go as they go.
