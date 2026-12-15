@@ -24,6 +24,8 @@ func main() {
 	switch {
 	case len(os.Args) > 1 && os.Args[1] == "keygen":
 		err = runKeygen(os.Args[2:])
+	case len(os.Args) > 1 && os.Args[1] == "recover":
+		err = runRecover(os.Args[2:])
 	case len(os.Args) > 1 && os.Args[1] == "version":
 		fmt.Println(version.Version)
 	default:

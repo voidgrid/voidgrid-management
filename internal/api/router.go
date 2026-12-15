@@ -24,6 +24,9 @@ type Deps struct {
 	SessionAuth  gosession.Authenticator
 	SetupHandler *SetupHandler
 	AuthHandler  *AuthHandler
+
+	RecoverHandler       *RecoverHandler
+	RecoveryCodesHandler *RecoveryCodesHandler
 }
 
 // NewRouter builds the API router: the OpenAPI document and docs page served by
@@ -44,10 +47,12 @@ func NewRouter(deps Deps) http.Handler {
 	RegisterSystem(v1)
 	RegisterSetup(v1, deps.SetupHandler)
 	RegisterAuth(v1, deps.AuthHandler)
+	RegisterRecover(v1, deps.RecoverHandler)
 
 	account := huma.NewGroup(v1)
 	account.UseMiddleware(sessionAuthMiddleware(humaAPI, deps.SessionAuth))
 	RegisterAccount(account)
+	RegisterRecoveryCodes(account, deps.RecoveryCodesHandler)
 
 	return router
 }

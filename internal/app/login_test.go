@@ -17,6 +17,7 @@ import (
 // account is a completed first-run setup: the account name, its password and its TOTP secret.
 type account struct {
 	username, password, totpSecret string
+	recoveryCodes                  []string
 }
 
 // codeAt returns the TOTP code for the 30-second step offset steps from now. The
@@ -50,6 +51,9 @@ func setupAccount(t *testing.T, a *app.App) account {
 	if confirm.Code != http.StatusOK {
 		t.Fatalf("setup confirm = %d %s", confirm.Code, confirm.Body.String())
 	}
+	ac.recoveryCodes = decode[struct {
+		RecoveryCodes []string `json:"recovery_codes"`
+	}](t, confirm).RecoveryCodes
 	return ac
 }
 

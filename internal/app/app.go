@@ -18,6 +18,7 @@ import (
 	"github.com/voidgrid/voidgrid-management/internal/config"
 	"github.com/voidgrid/voidgrid-management/internal/crypto"
 	"github.com/voidgrid/voidgrid-management/internal/model"
+	"github.com/voidgrid/voidgrid-management/internal/recovery"
 	"github.com/voidgrid/voidgrid-management/internal/server"
 	"github.com/voidgrid/voidgrid-management/internal/setup"
 	"github.com/voidgrid/voidgrid-management/internal/storage"
@@ -65,6 +66,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	userRepo := storage.NewUserRepo(db, rootKey)
 	authConfigRepo := storage.NewAuthConfigRepo(db, rootKey)
 	recoveryCodeRepo := storage.NewRecoveryCodeRepo(db)
+	resetRepo := storage.NewResetRepo(db, rootKey)
 	sessionRepo := storage.NewSessionRepo(db)
 
 	go pruneAuditLog(ctx, auditRepo)
@@ -90,21 +92,27 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		Audit:                 auditRepo,
 	}
 
-	// 10 failures in 15 minutes locks sign-in out until the 15 minutes are up.
+	// 10 failures in 15 minutes locks sign-in (and, separately, recovery) out
+	// until the 15 minutes are up.
+	limiter := session.NewAttemptLimiter(10, 15*time.Minute)
 	loginService := &session.LoginService{
 		Users:          userRepo,
 		Sessions:       sessionRepo,
 		VerifyPassword: crypto.VerifyPassword,
 		ValidateTOTP:   totp.Validate,
-		Limiter:        session.NewAttemptLimiter(10, 15*time.Minute),
+		Limiter:        limiter,
 		Audit:          auditRepo,
 	}
+	recoveryService := recovery.NewService(userRepo, resetRepo, recoveryCodeRepo, limiter, auditRepo)
 
 	apiRouter := api.NewRouter(api.Deps{
 		SetupChecker: authConfigRepo,
 		SessionAuth:  sessionRepo,
 		SetupHandler: api.NewSetupHandler(wizard, oidcProvider),
 		AuthHandler:  api.NewAuthHandler(loginService, sessionRepo, auditRepo),
+
+		RecoverHandler:       api.NewRecoverHandler(recoveryService),
+		RecoveryCodesHandler: api.NewRecoveryCodesHandler(recoveryService, loginService),
 	})
 
 	return &App{
