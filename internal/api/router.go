@@ -14,13 +14,16 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
 
+	gosession "github.com/voidgrid/voidgrid-management/internal/auth/session"
 	"github.com/voidgrid/voidgrid-management/internal/version"
 )
 
 // Deps collects everything NewRouter needs.
 type Deps struct {
 	SetupChecker SetupStatusChecker
+	SessionAuth  gosession.Authenticator
 	SetupHandler *SetupHandler
+	AuthHandler  *AuthHandler
 }
 
 // NewRouter builds the API router: the OpenAPI document and docs page served by
@@ -28,7 +31,7 @@ type Deps struct {
 //
 // Every /api/v1 operation is gated by setupGateMiddleware: until the first-run
 // setup wizard completes, only the version, the setup status and the setup
-// operations are reachable. Once it completes, the setup operations answer 409.
+// operations are reachable. Operations on the account also need a session. Once it completes, the setup operations answer 409.
 func NewRouter(deps Deps) http.Handler {
 	router := chi.NewMux()
 	router.Use(hardeningHeaders)
@@ -40,6 +43,11 @@ func NewRouter(deps Deps) http.Handler {
 	v1 := huma.NewGroup(humaAPI, "/api/v1")
 	RegisterSystem(v1)
 	RegisterSetup(v1, deps.SetupHandler)
+	RegisterAuth(v1, deps.AuthHandler)
+
+	account := huma.NewGroup(v1)
+	account.UseMiddleware(sessionAuthMiddleware(humaAPI, deps.SessionAuth))
+	RegisterAccount(account)
 
 	return router
 }

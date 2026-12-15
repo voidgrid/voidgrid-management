@@ -13,6 +13,7 @@ import (
 	"github.com/voidgrid/voidgrid-management/internal/audit"
 	oidcclient "github.com/voidgrid/voidgrid-management/internal/auth/oidc"
 	"github.com/voidgrid/voidgrid-management/internal/auth/recoverycode"
+	"github.com/voidgrid/voidgrid-management/internal/auth/session"
 	"github.com/voidgrid/voidgrid-management/internal/auth/totp"
 	"github.com/voidgrid/voidgrid-management/internal/config"
 	"github.com/voidgrid/voidgrid-management/internal/crypto"
@@ -64,6 +65,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	userRepo := storage.NewUserRepo(db, rootKey)
 	authConfigRepo := storage.NewAuthConfigRepo(db, rootKey)
 	recoveryCodeRepo := storage.NewRecoveryCodeRepo(db)
+	sessionRepo := storage.NewSessionRepo(db)
 
 	go pruneAuditLog(ctx, auditRepo)
 
@@ -88,9 +90,21 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		Audit:                 auditRepo,
 	}
 
+	// 10 failures in 15 minutes locks sign-in out until the 15 minutes are up.
+	loginService := &session.LoginService{
+		Users:          userRepo,
+		Sessions:       sessionRepo,
+		VerifyPassword: crypto.VerifyPassword,
+		ValidateTOTP:   totp.Validate,
+		Limiter:        session.NewAttemptLimiter(10, 15*time.Minute),
+		Audit:          auditRepo,
+	}
+
 	apiRouter := api.NewRouter(api.Deps{
 		SetupChecker: authConfigRepo,
+		SessionAuth:  sessionRepo,
 		SetupHandler: api.NewSetupHandler(wizard, oidcProvider),
+		AuthHandler:  api.NewAuthHandler(loginService, sessionRepo, auditRepo),
 	})
 
 	return &App{
