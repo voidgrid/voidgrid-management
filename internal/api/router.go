@@ -17,17 +17,29 @@ import (
 	"github.com/voidgrid/voidgrid-management/internal/version"
 )
 
+// Deps collects everything NewRouter needs.
+type Deps struct {
+	SetupChecker SetupStatusChecker
+	SetupHandler *SetupHandler
+}
+
 // NewRouter builds the API router: the OpenAPI document and docs page served by
 // huma (/openapi.json, /openapi.yaml, /docs) and the /api/v1 operations.
-func NewRouter() http.Handler {
+//
+// Every /api/v1 operation is gated by setupGateMiddleware: until the first-run
+// setup wizard completes, only the version, the setup status and the setup
+// operations are reachable. Once it completes, the setup operations answer 409.
+func NewRouter(deps Deps) http.Handler {
 	router := chi.NewMux()
 	router.Use(hardeningHeaders)
 
 	config := huma.DefaultConfig("voidgrid-management API", strings.TrimPrefix(version.Version, "v"))
 	humaAPI := humachi.New(router, config)
+	humaAPI.UseMiddleware(setupGateMiddleware(humaAPI, deps.SetupChecker))
 
 	v1 := huma.NewGroup(humaAPI, "/api/v1")
 	RegisterSystem(v1)
+	RegisterSetup(v1, deps.SetupHandler)
 
 	return router
 }

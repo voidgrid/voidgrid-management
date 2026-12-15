@@ -1,6 +1,14 @@
 # voidgrid-management: design write-up
 
-Status: design in progress. Nothing built. No code is written until the open decisions below are settled.
+Status (2026-12-14): building, in the order of A6.
+
+- **Built:** the release pipeline (tests gate the image, `ghcr.io/voidgrid/voidgrid-management` on `v*` tags), the huma
+  API skeleton with OpenAPI and `/docs`, the account storage (SQLite, root key, sessions, recovery codes, audit), and
+  first-run setup (password with TOTP, or OIDC) behind a setup gate.
+- **Next, in management core:** login and logout, the audit list, recovery, machine tokens, then the shell, theme and
+  settings page with the feature switches. After that the agent, then stack.
+- **Open decisions** below that don't block this are still open: startup order after a reboot (deferred), the second
+  rule kind, who alerts when management is down, and Docker secrets delivery for consumers (parked).
 
 ## History
 

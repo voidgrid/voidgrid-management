@@ -1,0 +1,36 @@
+# Example deployment. Copy it, then create the root key once, before the first start:
+#
+#   mkdir -p keys data
+#   docker run --rm --user 1000:1000 -v "$PWD/keys:/keys" \
+#     ghcr.io/voidgrid/voidgrid-management:latest keygen -path /keys/vgm-root-key
+#
+# The key encrypts the TOTP seed and the OIDC client secret. Back it up with your other
+# secrets: without it the account can't be recovered, and a new key means a new setup.
+#
+# On first start the log prints a one-time setup token ("docker compose logs management").
+# Use it with the setup API, see the /docs page.
+services:
+  management:
+    image: ghcr.io/voidgrid/voidgrid-management:latest
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      # Listen on all interfaces inside the container; publish or proxy the port as you need.
+      VGM_LISTEN_ADDR: 0.0.0.0:8800
+      # Networks whose sign-ins over plain HTTP are allowed. Everyone else needs HTTPS.
+      # VGM_HTTP_ALLOWED_NETS: 192.168.1.0/24
+    ports:
+      - "127.0.0.1:8800:8800"
+    volumes:
+      - ./data:/data
+    secrets:
+      - source: vgm-root-key
+        target: vgm-root-key
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+secrets:
+  vgm-root-key:
+    file: ./keys/vgm-root-key
