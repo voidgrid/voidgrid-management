@@ -33,6 +33,12 @@ This is for the user only, not for anyone else.
   - **Common services:** audit, httpsec and version.
   - **The terminal theme:** `terminal.css` and the `layout.html` shell, `#33ff66` on black, in monospace.
   - **Agent enrollment and PKI.**
+- **One user (2026-12-14).** Management has a single account, like the other apps: no roles and no user list. A
+  lab needs no more, and more users would add complexity to the security model. Adding users later is possible but
+  not planned. The schema enforces one row, as in the secrets app.
+- **Its own root key (2026-12-14).** Management reads its own 0600 root-key file, created once before the first run,
+  like the secrets app does. It encrypts the TOTP seed and the OIDC client secret. It is not the secrets app's key;
+  what happens to that key when secrets moves in stays on hold (I4, I5, I7).
 - **One agent per host (2026-12-14).** See A8.
 - **Existing installs are left alone (2026-12-08).** The running standalone secrets and backup installs stay
   exactly as they are, because they work. Nothing in this project changes them: no new versions, no config edits,
@@ -284,11 +290,10 @@ Open decisions:
     and rollback as stack files (S1). One operation per stack at a time: a schedule that finds the stack busy skips
     that run and logs it. A missed run is logged and not replayed.
   - **Notifications and approvals through Discord (2026-12-14).** Like an existing Discord bot of the user's: one
-    message
-    per item with buttons, an interactions endpoint, and an admin channel for buttons that change things. This is
-    a feature of the core that every other feature can use, so it is designed there, not in stack.
-    - Decided: a pending update posts to the admin channel with Approve and Skip, and only a
-      Discord user linked to a management admin can press them. A pending item whose diff adds a flagged item (a new
+    message per item with buttons, an interactions endpoint, and an admin channel for buttons that change things.
+    This is a feature of the core that every other feature can use, so it is designed there, not in stack.
+    - Decided: a pending update posts to the admin channel with Approve and Skip, and only the
+      Discord user linked to the management account can press them. A pending item whose diff adds a flagged item (a new
       mount, the Docker socket) can only be approved in the UI, never from Discord.
     - That bot's endpoint needs its own Traefik router without `f2b`, since Discord sends bad signatures on
       purpose. The same would apply here.
