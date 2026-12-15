@@ -1,0 +1,47 @@
+// Package api implements the voidgrid-management HTTP API using huma, which
+// generates the OpenAPI 3.1 document and the /docs page from the Go request and
+// response types, so there is no separate annotation layer to drift out of sync.
+//
+// Everything the app exposes goes through this API (design A10): the web UI is
+// built on it, and so is any script or AI client.
+package api
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/chi/v5"
+
+	"github.com/voidgrid/voidgrid-management/internal/version"
+)
+
+// NewRouter builds the API router: the OpenAPI document and docs page served by
+// huma (/openapi.json, /openapi.yaml, /docs) and the /api/v1 operations.
+func NewRouter() http.Handler {
+	router := chi.NewMux()
+	router.Use(hardeningHeaders)
+
+	config := huma.DefaultConfig("voidgrid-management API", strings.TrimPrefix(version.Version, "v"))
+	humaAPI := humachi.New(router, config)
+
+	v1 := huma.NewGroup(humaAPI, "/api/v1")
+	RegisterSystem(v1)
+
+	return router
+}
+
+// hardeningHeaders marks every API response uncacheable (later responses carry
+// secrets and tokens) and sets the headers that suit a JSON API. There is no CSP
+// here: the /docs page huma serves loads its viewer from a CDN.
+func hardeningHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Cache-Control", "no-store")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
+}
