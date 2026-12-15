@@ -1,12 +1,12 @@
 # voidgrid-management: design write-up
 
-Status (2026-12-14): building, in the order of A6.
+Status (2026-12-14): building. Management is stack for now, with secrets and backup staying standalone.
 
 - **Built:** the release pipeline (tests gate the image, `ghcr.io/voidgrid/voidgrid-management` on `v*` tags), the huma
   API skeleton with OpenAPI and `/docs`, the account storage (SQLite, root key, sessions, recovery codes, audit), and
   first-run setup (password with TOTP, or OIDC) behind a setup gate.
-- **Next, in management core:** login and logout, the audit list, recovery, machine tokens, then the shell, theme and
-  settings page with the feature switches. After that the agent, then stack.
+- **Next, in management core:** login and logout, the audit list, recovery, machine tokens, then the app shell, theme
+  and settings page. After that, stack's first part (A6).
 - **Open decisions** below that don't block this are still open: startup order after a reboot (deferred), the second
   rule kind, who alerts when management is down, and Docker secrets delivery for consumers (parked).
 
@@ -16,8 +16,10 @@ Status (2026-12-14): building, in the order of A6.
 - **2026-12-08, morning:** briefly a federated single pane of glass over standalone apps. Replaced the same day.
 - **2026-12-08, afternoon to 2026-12-14:** management as a platform, with everything else a plugin in its own
   container. Worked out in detail, then dropped as too much complexity for one person to build and read.
-- **2026-12-14, current:** one app. Stack, backup and secrets are features of management, switched on in settings.
-  Everything below follows this direction.
+- **2026-12-14, earlier:** one app. Stack, backup and secrets are features of management, switched on in settings.
+- **2026-12-14, current:** secrets and backup stay standalone, as they are. Management is stack for now, built so
+  other features can be added later, or proxied in. The design below that describes moving secrets and backup in is
+  kept as a record of that option; where it conflicts with this entry, this entry wins.
 
 ## Context
 
@@ -26,13 +28,18 @@ login, and one agent per host. These are its features, switched on in a settings
 
 - **stack**, which doesn't exist yet. It manages compose stacks and replaces Dockhand and a manual deploy
   workflow. It is built first.
-- **backup**, which exists today as a standalone app.
-- **secrets**, which exists today as a standalone app. It keeps its client binary and API contract for now.
+- **backup**, which exists today as a standalone app and stays one for now.
+- **secrets**, which exists today as a standalone app and stays one for now. It keeps its client binary and API
+  contract.
 
 This is for the user only, not for anyone else.
 
 ## Decisions made
 
+- **Standalone secrets and backup (2026-12-14).** Management is stack for now. Secrets and backup stay standalone
+  apps, exactly as they are, and are not imported, switched on in settings or moved. Management is wired so features
+  can be added later, and the user may proxy things in. Docker secrets delivery for secrets was looked at and the
+  client binary stays as it is.
 - **One app (2026-12-14).** Everything is a feature of management, in one container. See A2 for the accepted cost.
 - **Features are switched on in settings (2026-12-14).** A switched-off feature has no pages or routes (A1).
 - **The app is built once, in one repo (2026-12-14).** A Go package per feature, with the shared parts in the core:
@@ -61,6 +68,9 @@ This is for the user only, not for anyone else.
 
 ## What each existing app becomes
 
+On hold (2026-12-14): secrets and backup stay standalone, so the moves below are not planned. They are kept as the
+plan if a feature is brought in later.
+
 - **The secrets app:**
   - Already has a huma `/api/v1` with OpenAPI, sessions, tokens, groups, audit, and the `run`/`agent` injection
     modes.
@@ -74,6 +84,9 @@ This is for the user only, not for anyone else.
 - **Stack:** greenfield, written as a feature from the start.
 
 ## Import of existing installs
+
+On hold (2026-12-14): secrets and backup stay standalone, so nothing here is built. It is kept for if a feature is
+brought in later.
 
 Facts below are from the existing apps' code. The schema versions are checked at import time.
 
@@ -482,7 +495,9 @@ here. The plugin design is kept in git history.
     digest for rollback. Cosign signing is left out for now.
   - **Bootstrap:** one `docker-compose.yaml` and a documented first `up -d` brings up management. After that,
     stack manages the file, including management's own service. Management updates itself as in S3.
-- A2. Decided (2026-12-14): **one app, one container.** This reverses the earlier out-of-process decision.
+- A2. Decided (2026-12-14): **one app, one container.** This reverses the earlier out-of-process decision. With
+  secrets and backup standalone, only stack lives in it for now, so the accepted cost below applies only if a feature
+  is brought in.
   - Stack, backup and secrets run inside the management process, with one database and one API.
   - **Accepted cost:** an update or restart of management restarts secrets and backup too. Checked in the code
     (not tested at runtime):
@@ -499,19 +514,18 @@ here. The plugin design is kept in git history.
   registration, signed identity header or reverse proxy.
 - A5. Decided: existing installs are left alone, and moving over imports everything. The import's own decisions are
   I1–I7.
-- A6. Decided (2026-12-14): **build order.** Stack comes first (the user's choice). Secrets comes last because it is
-  the most structural: its root key, secret ids and ciphertext can't be redone by hand, while backups can be redone
-  if needed.
-  1. **Management core:** the app shell, auth (from the existing secrets app's auth package), the theme and layout,
-     audit, settings with feature switches, and the API.
-  2. **Agent:** enrollment and PKI, from backup's enrollment and PKI layers.
-  3. **Stack, first part:** adopting existing stacks read-only, update diffs and self update (the S3 prototype is
-     done). This is a working Dockhand replacement, with the old installs untouched.
-  4. **Backup,** with its agent side and its dormant import.
-  5. **Stack, second part:** the deploy page, IPAM, rules and linting. The deploy page's secrets mapping is added
-     after step 6, because it needs secrets.
-  6. **Secrets:** a lift of existing code that keeps the client binary and its API contract for now, with its
-     import and cutover (I4, I5, I7, on hold until then).
+- A6. Decided (2026-12-14): **build order.** Management is stack for now, with secrets and backup standalone. This
+  replaces the earlier order, which brought backup and secrets in after stack.
+  1. **Management core:** the app shell, auth (lifted from the secrets app's auth package), the theme and layout,
+     audit, settings and the API. The API skeleton, the account storage and first-run setup are built. Login, logout,
+     recovery, machine tokens and the shell are next.
+  2. **Stack, first part:** adopting existing stacks read-only, update diffs and self update (the S3 prototype is
+     done). This is a working Dockhand replacement.
+  3. **Agent:** one per host, when stack needs a second host (A8), from backup's enrollment and PKI layers.
+  4. **Stack, second part:** the deploy page, IPAM, rules and linting. The deploy page's secrets mapping is left
+     out while secrets is standalone.
+  5. **Later, if ever:** bringing backup or secrets in as features, or proxying them (I1–I7 and A2's accepted cost
+     apply then).
 - A7. Decided (2026-12-14): **break-glass.** Management is one app now, so only stacks keep running without it.
   - **Local login:** management has its own recovery codes (I6), which work with no OIDC provider. Sessions already
     open keep working.
