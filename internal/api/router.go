@@ -31,6 +31,7 @@ type Deps struct {
 	RecoveryCodesHandler *RecoveryCodesHandler
 	TokensHandler        *TokensHandler
 	AuditHandler         *AuditHandler
+	StacksHandler        *StacksHandler
 
 	// TokenAuth authenticates the bearer tokens feature routes accept. AuditLog
 	// records refused ones.
@@ -78,6 +79,7 @@ func NewRouter(deps Deps) http.Handler {
 	features := huma.NewGroup(v1)
 	features.UseMiddleware(featureAuthMiddleware(humaAPI, deps.SessionAuth, deps.TokenAuth, deps.AuditLog))
 	RegisterAudit(features, deps.AuditHandler)
+	RegisterStacks(features, deps.StacksHandler)
 
 	return router
 }

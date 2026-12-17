@@ -23,6 +23,12 @@ Settings, all environment variables:
 - `VGM_DB_PATH`: the SQLite file (default `/data/management.db`)
 - `VGM_ROOT_KEY_PATH`: the root key file (default `/run/secrets/vgm-root-key`)
 - `VGM_HTTP_ALLOWED_NETS`: comma-separated CIDRs allowed to sign in over plain HTTP (default none)
+- `VGM_STACK_DIRS`: comma-separated host directories the stacks live in (default none, so no stack is listed)
+- `VGM_DOCKER_SOCKET`: the Docker Engine socket (default `/var/run/docker.sock`)
+
+`GET /api/v1/stacks` lists the running and stopped compose stacks in those directories, read from Docker's labels. It
+reads no files and changes nothing. A stack that is fully `down` has no containers, so it is not listed. The server
+needs the Docker socket and the socket's group. Access to the socket is root on the host.
 
 ## Development
 

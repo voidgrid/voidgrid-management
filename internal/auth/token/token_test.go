@@ -49,18 +49,18 @@ func TestHas(t *testing.T) {
 }
 
 func TestValidScopesAreTheRegisteredOnes(t *testing.T) {
-	for _, s := range []string{"audit:read", "exec"} {
+	for _, s := range []string{"audit:read", "stack:read", "exec"} {
 		if !token.Valid(s) {
 			t.Errorf("Valid(%q) = false", s)
 		}
 	}
-	for _, s := range []string{"", "audit", "audit:write", "audit:read ", "*", "admin", "EXEC"} {
+	for _, s := range []string{"", "audit", "audit:write", "stack:write", "audit:read ", "*", "admin", "EXEC"} {
 		if token.Valid(s) {
 			t.Errorf("Valid(%q) = true", s)
 		}
 	}
 	infos := token.Scopes()
-	if len(infos) != 2 || infos[0].Name != "audit:read" || infos[1].Name != "exec" || infos[0].Description == "" {
+	if len(infos) != 3 || infos[0].Name != "audit:read" || infos[1].Name != "exec" || infos[2].Name != "stack:read" || infos[0].Description == "" {
 		t.Errorf("Scopes() = %+v", infos)
 	}
 }

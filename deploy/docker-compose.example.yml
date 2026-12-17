@@ -19,10 +19,18 @@ services:
       VGM_LISTEN_ADDR: 0.0.0.0:8800
       # Networks whose sign-ins over plain HTTP are allowed. Everyone else needs HTTPS.
       # VGM_HTTP_ALLOWED_NETS: 192.168.1.0/24
+      # Host directories your stacks live in, comma-separated. Only containers whose compose
+      # working directory is inside one of them are shown. The directories are not mounted.
+      # VGM_STACK_DIRS: /srv/stacks
+    # The group that owns the Docker socket on the host: "stat -c %g /var/run/docker.sock".
+    group_add:
+      - "${DOCKER_GID:?set DOCKER_GID to the group of /var/run/docker.sock}"
     ports:
       - "127.0.0.1:8800:8800"
     volumes:
       - ./data:/data
+      # Read for the stack list. Access to this socket is root on the host, whatever the app does with it.
+      - /var/run/docker.sock:/var/run/docker.sock
     secrets:
       - source: vgm-root-key
         target: vgm-root-key

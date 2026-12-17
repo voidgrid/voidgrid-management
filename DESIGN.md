@@ -6,7 +6,8 @@ Status (2026-12-17): building. Management is stack for now, with secrets and bac
   API skeleton with OpenAPI and `/docs`, the account storage (SQLite, root key, sessions, recovery codes, audit),
   first-run setup (password with TOTP, or OIDC) behind a setup gate, login and logout, recovery, scoped machine
   tokens, and the audit list. Signing in with OIDC is not built yet.
-- **Next, in management core:** the app shell, theme and settings page. After that, stack's first part (A6).
+- **Next:** stack's first part (A6), moved ahead of the app shell, theme and settings page. Its first slice, a
+  read-only list of the stacks in the `VGM_STACK_DIRS` directories from Docker's labels, is built.
 - **Open decisions** below that don't block this are still open: startup order after a reboot (deferred), the second
   rule kind, who alerts when management is down, and Docker secrets delivery for consumers (parked).
 

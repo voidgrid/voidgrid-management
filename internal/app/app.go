@@ -17,10 +17,12 @@ import (
 	"github.com/voidgrid/voidgrid-management/internal/auth/totp"
 	"github.com/voidgrid/voidgrid-management/internal/config"
 	"github.com/voidgrid/voidgrid-management/internal/crypto"
+	"github.com/voidgrid/voidgrid-management/internal/docker"
 	"github.com/voidgrid/voidgrid-management/internal/model"
 	"github.com/voidgrid/voidgrid-management/internal/recovery"
 	"github.com/voidgrid/voidgrid-management/internal/server"
 	"github.com/voidgrid/voidgrid-management/internal/setup"
+	"github.com/voidgrid/voidgrid-management/internal/stack"
 	"github.com/voidgrid/voidgrid-management/internal/storage"
 )
 
@@ -116,6 +118,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		RecoveryCodesHandler: api.NewRecoveryCodesHandler(recoveryService, loginService),
 		TokensHandler:        api.NewTokensHandler(tokenRepo, loginService, auditRepo),
 		AuditHandler:         api.NewAuditHandler(auditRepo),
+		StacksHandler:        api.NewStacksHandler(stack.NewReader(docker.New(cfg.DockerSocket), cfg.StackDirs)),
 		TokenAuth:            tokenRepo,
 		AuditLog:             auditRepo,
 	})

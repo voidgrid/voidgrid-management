@@ -31,6 +31,8 @@ func Generate() (string, error) {
 const (
 	// AuditRead reads the audit log.
 	AuditRead = "audit:read"
+	// StackRead reads the stacks and their containers' state.
+	StackRead = "stack:read"
 	// Exec opens a shell in a container. It is never implied by another scope.
 	Exec = "exec"
 )
@@ -38,6 +40,7 @@ const (
 // registry is every scope a token can be created with, and what it allows.
 var registry = map[string]string{
 	AuditRead: "Read the audit log.",
+	StackRead: "List stacks and the state of their containers.",
 	Exec:      "Open a shell in a container. Never part of read or write.",
 }
 
