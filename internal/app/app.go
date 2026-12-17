@@ -68,6 +68,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	recoveryCodeRepo := storage.NewRecoveryCodeRepo(db)
 	resetRepo := storage.NewResetRepo(db, rootKey)
 	sessionRepo := storage.NewSessionRepo(db)
+	tokenRepo := storage.NewTokenRepo(db)
 
 	go pruneAuditLog(ctx, auditRepo)
 
@@ -113,6 +114,10 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 
 		RecoverHandler:       api.NewRecoverHandler(recoveryService),
 		RecoveryCodesHandler: api.NewRecoveryCodesHandler(recoveryService, loginService),
+		TokensHandler:        api.NewTokensHandler(tokenRepo, loginService, auditRepo),
+		AuditHandler:         api.NewAuditHandler(auditRepo),
+		TokenAuth:            tokenRepo,
+		AuditLog:             auditRepo,
 	})
 
 	return &App{

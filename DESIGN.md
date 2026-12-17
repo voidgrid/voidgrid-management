@@ -1,12 +1,12 @@
 # voidgrid-management: design write-up
 
-Status (2026-12-14): building. Management is stack for now, with secrets and backup staying standalone.
+Status (2026-12-17): building. Management is stack for now, with secrets and backup staying standalone.
 
 - **Built:** the release pipeline (tests gate the image, `ghcr.io/voidgrid/voidgrid-management` on `v*` tags), the huma
-  API skeleton with OpenAPI and `/docs`, the account storage (SQLite, root key, sessions, recovery codes, audit), and
-  first-run setup (password with TOTP, or OIDC) behind a setup gate.
-- **Next, in management core:** login and logout, the audit list, recovery, machine tokens, then the app shell, theme
-  and settings page. After that, stack's first part (A6).
+  API skeleton with OpenAPI and `/docs`, the account storage (SQLite, root key, sessions, recovery codes, audit),
+  first-run setup (password with TOTP, or OIDC) behind a setup gate, login and logout, recovery, scoped machine
+  tokens, and the audit list. Signing in with OIDC is not built yet.
+- **Next, in management core:** the app shell, theme and settings page. After that, stack's first part (A6).
 - **Open decisions** below that don't block this are still open: startup order after a reboot (deferred), the second
   rule kind, who alerts when management is down, and Docker secrets delivery for consumers (parked).
 
@@ -517,8 +517,8 @@ here. The plugin design is kept in git history.
 - A6. Decided (2026-12-14): **build order.** Management is stack for now, with secrets and backup standalone. This
   replaces the earlier order, which brought backup and secrets in after stack.
   1. **Management core:** the app shell, auth (lifted from the secrets app's auth package), the theme and layout,
-     audit, settings and the API. The API skeleton, the account storage and first-run setup are built. Login, logout,
-     recovery, machine tokens and the shell are next.
+     audit, settings and the API. Everything up to the API is built (see the status above); the shell, theme and
+     settings page are not.
   2. **Stack, first part:** adopting existing stacks read-only, update diffs and self update (the S3 prototype is
      done). This is a working Dockhand replacement.
   3. **Agent:** one per host, when stack needs a second host (A8), from backup's enrollment and PKI layers.
@@ -532,7 +532,8 @@ here. The plugin design is kept in git history.
   - **What keeps running when management is down:** stacks, because they are plain compose files and adopting them
     was read-only (S2). Secrets, backup and the UI are down with management, which is the accepted cost in A2.
   - **Recover commands**, run with `docker exec` or `docker compose run` while management is down:
-    - Management: reset the recovery codes and mint a break-glass admin token.
+    - Management: `recover` prints a one-time code that starts an account reset (a new password, authenticator and
+      recovery codes). It mints no token: there is no admin scope.
     - Secrets: the existing recover command (reset the account).
     - Backup: the pattern of the backup app's existing recover command (restore from a repository without the
       server).

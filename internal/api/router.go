@@ -14,7 +14,9 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
 
+	"github.com/voidgrid/voidgrid-management/internal/audit"
 	gosession "github.com/voidgrid/voidgrid-management/internal/auth/session"
+	"github.com/voidgrid/voidgrid-management/internal/auth/token"
 	"github.com/voidgrid/voidgrid-management/internal/version"
 )
 
@@ -27,6 +29,13 @@ type Deps struct {
 
 	RecoverHandler       *RecoverHandler
 	RecoveryCodesHandler *RecoveryCodesHandler
+	TokensHandler        *TokensHandler
+	AuditHandler         *AuditHandler
+
+	// TokenAuth authenticates the bearer tokens feature routes accept. AuditLog
+	// records refused ones.
+	TokenAuth token.Authenticator
+	AuditLog  audit.Logger
 }
 
 // NewRouter builds the API router: the OpenAPI document and docs page served by
@@ -40,6 +49,16 @@ func NewRouter(deps Deps) http.Handler {
 	router.Use(hardeningHeaders)
 
 	config := huma.DefaultConfig("voidgrid-management API", strings.TrimPrefix(version.Version, "v"))
+	config.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		schemeBearer: {
+			Type: "http", Scheme: "bearer",
+			Description: "A machine token (vgm_tok_…), created in the UI or with POST /tokens. Each route needs a scope.",
+		},
+		schemeSession: {
+			Type: "apiKey", In: "cookie", Name: gosession.CookieName,
+			Description: "The session cookie from POST /auth/login.",
+		},
+	}
 	humaAPI := humachi.New(router, config)
 	humaAPI.UseMiddleware(setupGateMiddleware(humaAPI, deps.SetupChecker))
 
@@ -53,6 +72,12 @@ func NewRouter(deps Deps) http.Handler {
 	account.UseMiddleware(sessionAuthMiddleware(humaAPI, deps.SessionAuth))
 	RegisterAccount(account)
 	RegisterRecoveryCodes(account, deps.RecoveryCodesHandler)
+	RegisterTokens(account, deps.TokensHandler)
+
+	// Feature routes take a session or a token with the scope the route needs.
+	features := huma.NewGroup(v1)
+	features.UseMiddleware(featureAuthMiddleware(humaAPI, deps.SessionAuth, deps.TokenAuth, deps.AuditLog))
+	RegisterAudit(features, deps.AuditHandler)
 
 	return router
 }

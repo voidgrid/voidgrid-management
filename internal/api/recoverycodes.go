@@ -33,6 +33,7 @@ func RegisterRecoveryCodes(api huma.API, h *RecoveryCodesHandler) {
 		Path:        "/auth/recovery-codes",
 		Summary:     "Count the unused recovery codes",
 		Tags:        []string{"auth"},
+		Security:    sessionOnly,
 	}, h.Count)
 
 	huma.Register(api, huma.Operation{
@@ -42,7 +43,8 @@ func RegisterRecoveryCodes(api huma.API, h *RecoveryCodesHandler) {
 		Summary:     "Replace the recovery codes with a new set",
 		Description: "Needs the password and a current TOTP code again. Every earlier code stops working. " +
 			"The new codes are shown only in this response. Password accounts only for now.",
-		Tags: []string{"auth"},
+		Tags:     []string{"auth"},
+		Security: sessionOnly,
 	}, h.Regenerate)
 }
 

@@ -47,6 +47,10 @@ const (
 	ReauthFailed             = "reauth_failed"
 	RecoveryCodesRegenerated = "recovery_codes_regenerated"
 
+	TokenCreated = "token_created" //nolint:gosec // an action name, not a credential
+	TokenRevoked = "token_revoked" //nolint:gosec // an action name, not a credential
+
+	// AccessDenied is a request that authenticated but lacked the scope.
 	AccessDenied = "access_denied"
 
 	AuditPruned = "audit_pruned"

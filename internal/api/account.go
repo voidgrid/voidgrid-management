@@ -26,6 +26,7 @@ func RegisterAccount(api huma.API) {
 		Path:        "/auth/me",
 		Summary:     "Get the signed-in account",
 		Tags:        []string{"auth"},
+		Security:    sessionOnly,
 	}, func(ctx context.Context, _ *struct{}) (*MeOutput, error) {
 		user, ok := gosession.FromContext(ctx)
 		if !ok {

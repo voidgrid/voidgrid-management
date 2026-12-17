@@ -130,8 +130,8 @@ func (r *AuditRepo) insert(ctx context.Context, e audit.Event) error {
 	return nil
 }
 
-// AuditEntry is one audit log row, with the account name looked up when the
-// actor is the user (empty otherwise).
+// AuditEntry is one audit log row, with the actor's name looked up when it is
+// the account or a machine token (empty otherwise).
 type AuditEntry struct {
 	ID           int64             `json:"id"`
 	At           time.Time         `json:"at"`
@@ -178,6 +178,7 @@ func (r *AuditRepo) List(ctx context.Context, f AuditFilter) ([]AuditEntry, erro
 	query := `SELECT a.id, a.created_at, a.actor_type, a.actor_id, a.action, a.resource_type, COALESCE(a.resource_id, 0), a.metadata,
 			CASE a.actor_type
 				WHEN 'user' THEN (SELECT username FROM users WHERE id = a.actor_id)
+				WHEN 'token' THEN (SELECT description FROM machine_tokens WHERE id = a.actor_id)
 			END
 		FROM audit_log a`
 	if len(where) > 0 {
